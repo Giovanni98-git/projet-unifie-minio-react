@@ -1,0 +1,66 @@
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: minio_server
+    hostname: minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password123
+    volumes:
+      - ./minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  minio-client:
+    image: minio/mc:latest
+    container_name: minio_client
+    depends_on:
+      minio:
+        condition: service_healthy
+    volumes:
+      - ./gallery-policy.json:/tmp/gallery-policy.json
+    entrypoint: >
+      /bin/sh -c "
+      echo '=== ATTENTE DE MINIO ===';
+      sleep 15;
+      echo '=== CONFIGURATION EN COURS ===';
+
+      # Configuration de l'alias avec la bonne syntaxe
+      mc alias set myminio http://minio:9000 admin password123;
+      echo '1/5 - Alias configuré';
+
+      # Création du bucket
+      mc mb myminio/image-gallery --ignore-existing;
+      echo '2/5 - Bucket créé';
+
+      # Création de l'utilisateur
+      mc admin user add myminio app-user app-secret-key;
+      echo '3/5 - Utilisateur créé';
+
+      # Création de la politique
+      mc admin policy create myminio gallery-policy /tmp/gallery-policy.json;
+      echo '4/5 - Politique créée';
+
+      # Attribution de la politique
+      mc admin policy attach myminio gallery-policy --user app-user;
+      echo '5/5 - Politique attachée';
+
+      echo '=== CONFIGURATION TERMINÉE AVEC SUCCÈS ===';
+      echo 'Bucket: image-gallery';
+      echo 'Utilisateur: app-user';
+      echo 'Secret: app-secret-key';
+      echo 'MinIO Console: http://localhost:9001';
+      echo 'API: http://localhost:9000';
+      echo ' ';
+      echo 'Pour tester:';
+      echo '1. MinIO Console: http://localhost:9001 (admin/password123)';
+      echo '2. React App: http://localhost:3000';
+      tail -f /dev/null
+      "
